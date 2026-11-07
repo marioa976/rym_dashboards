@@ -31,24 +31,57 @@ function zd_deleg_canon(?string $s): ?string {
 }
 
 /**
- * Extrae un teléfono MX (10 dígitos) del texto dado. Zendesk no llena el campo
- * "Teléfono"; el ciudadano lo escribe en el mensaje/descripción. Maneja prefijo
- * de país (+52 / +521) y descarta ladas inválidas (0/1). Devuelve 10 dígitos o
- * null. Heurístico: toma la primera corrida de 10–13 dígitos que normalice bien.
+ * Extrae un teléfono MX (10 dígitos) del texto, TOLERANDO separadores
+ * (espacios, guiones, puntos, paréntesis) y prefijo de país (+52 / 52 / 521).
+ * Zendesk no llena el campo "Teléfono"; el ciudadano lo escribe en el
+ * mensaje/descripción en cualquier formato:
+ *     524422233117 · +524422233117 · 4422233117 · (442)2233117 · 4422-233-117
+ *
+ * Devuelve ['tel'=>'4422233117', 'conf'=>1|2|3, 'origen'=>'...'] o null.
+ * Confianza:
+ *   3 (alta)  = hay palabra de contacto cerca (tel/cel/whatsapp…) O prefijo +52
+ *   2 (media) = 10 dígitos corridos, sin separadores ni otra pista
+ *   1 (baja)  = reconstruido de una ristra con separadores, sin más contexto
+ *               (podría ser una fecha/CP pegados; conviene revisarlo)
+ * Recorre TODOS los candidatos y se queda con el de mayor confianza.
  */
-function zd_extraer_telefono(string ...$textos): ?string {
+function zd_extraer_telefono_detalle(string ...$textos): ?array {
+    $kw = '/tel[eé]?|cel|whats|n[uú]mero|contacto|llam|comunic|m[oó]vil/i';
+    $best = null;
     foreach ($textos as $t) {
         if ($t === '') continue;
-        if (!preg_match_all('/\d{10,13}/', $t, $m)) continue;
-        foreach ($m[0] as $dig) {
-            $n = $dig;
-            if (strlen($n) === 13 && str_starts_with($n, '521'))      $n = substr($n, 3); // +521 (histórico)
-            elseif (strlen($n) === 12 && str_starts_with($n, '52'))   $n = substr($n, 2); // +52
-            elseif (strlen($n) === 11 && $n[0] === '1')               $n = substr($n, 1); // 1 + 10
-            if (strlen($n) === 10 && $n[0] !== '0' && $n[0] !== '1') return $n;
+        // ristra telefónica: arranca en dígito o '(', tolera dígitos/separadores, cierra en dígito
+        // nota: el punto NO es separador (evita pegar coordenadas tipo "20.60545435")
+        if (!preg_match_all('/\+?[\d(][\d()\- ]{8,18}\d/', $t, $m, PREG_OFFSET_CAPTURE)) continue;
+        foreach ($m[0] as [$raw, $off]) {
+            $n  = preg_replace('/\D+/', '', $raw);   // solo dígitos
+            $cc = false;
+            if (strlen($n) === 13 && str_starts_with($n, '521'))    { $n = substr($n, 3); $cc = true; } // +521 (histórico)
+            elseif (strlen($n) === 12 && str_starts_with($n, '52')) { $n = substr($n, 2); $cc = true; } // +52
+            elseif (strlen($n) === 11 && $n[0] === '1')             { $n = substr($n, 1); }              // 1 + 10
+            if (strlen($n) !== 10 || $n[0] === '0' || $n[0] === '1') continue; // lada inválida
+
+            $tuvo_sep = (bool)preg_match('/\D/', $raw);                 // tenía separadores
+            $ini  = max(0, $off - 28);
+            $prev = strtr(strtolower(substr($t, $ini, $off - $ini)),
+                          ['á'=>'a','é'=>'e','í'=>'i','ó'=>'o','ú'=>'u']);
+            $tuvo_kw = (bool)preg_match($kw, $prev);                    // palabra de contacto cerca
+
+            if ($tuvo_kw)        $cur = ['tel'=>$n, 'conf'=>3, 'origen'=>'palabra de contacto cerca'];
+            elseif ($cc)         $cur = ['tel'=>$n, 'conf'=>3, 'origen'=>'prefijo de país (+52)'];
+            elseif (!$tuvo_sep)  $cur = ['tel'=>$n, 'conf'=>2, 'origen'=>'10 dígitos corridos'];
+            else                 $cur = ['tel'=>$n, 'conf'=>1, 'origen'=>'reconstruido de separadores'];
+
+            if ($best === null || $cur['conf'] > $best['conf']) $best = $cur;
+            if ($best['conf'] === 3) return $best;                     // ya no mejora
         }
     }
-    return null;
+    return $best;
+}
+
+/** Igual que _detalle pero devuelve solo los 10 dígitos (o null). Compat. */
+function zd_extraer_telefono(string ...$textos): ?string {
+    return zd_extraer_telefono_detalle(...$textos)['tel'] ?? null;
 }
 
 /** GET autenticado a Zendesk (Basic: email/token : api_token). */
@@ -497,13 +530,17 @@ function zd_ticket_a_fila(PDO $pdo, array $ticket, array $mapeo, array $meta = [
     $row['zd_importado_en'] = date('Y-m-d H:i:s');
 
     // Teléfono: Zendesk NO llena el campo "Teléfono"; el ciudadano lo escribe en
-    // el mensaje/descripción. Si viene vacío, intenta extraerlo del texto (barato).
+    // el mensaje/descripción. Si viene vacío, intenta extraerlo del texto (barato)
+    // y guarda además el grado de confianza (zd_telefono_confianza).
     if (empty($row['zd_telefono'])) {
-        $tel = zd_extraer_telefono(
+        $det = zd_extraer_telefono_detalle(
             (string)($row['zd_primer_mensaje'] ?? ''),
             (string)($row['zd_descripcion'] ?? '')
         );
-        if ($tel !== null) $row['zd_telefono'] = $tel;
+        if ($det !== null) {
+            $row['zd_telefono']           = $det['tel'];
+            $row['zd_telefono_confianza'] = $det['conf'];
+        }
     }
     return $row;
 }
