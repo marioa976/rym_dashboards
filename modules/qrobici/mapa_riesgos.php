@@ -646,7 +646,7 @@ const ALERT_VISUAL = {
   OTHER:         {icon:'•',  label:'Otro',          color:'#7fb1ff'},
 };
 
-let map, heatmap, waze_markers = [], waze_polylines = [];
+let map, deckOverlay = null, waze_markers = [], waze_polylines = [];
 let seccionPolys = [];   // polígonos de secciones electorales
 
 /* Parsea un WKT POLYGON("lat lng,...") -> array de {lat,lng} */
@@ -771,32 +771,29 @@ function initMap() {
 }
 window.initMap = initMap;
 
-/* ===== HEATMAP DE BICI ===== */
+/* ===== HEATMAP DE BICI (deck.gl; el HeatmapLayer de Google se removió en v3.65) ===== */
 function buildHeatmap() {
   if (!DATA.bici || !DATA.bici.polylines) return;
   const pts = [];
   for (const pl of DATA.bici.polylines) {
-    for (const p of pl.p) {
-      // p = [lat, lng]
-      pts.push(new google.maps.LatLng(p[0], p[1]));
-    }
+    for (const p of pl.p) pts.push(p);   // p = [lat, lng]
   }
-  heatmap = new google.maps.visualization.HeatmapLayer({
+  const layer = new deck.HeatmapLayer({
+    id: 'bici-heat',
     data: pts,
-    map: map,
-    radius: 16,
+    getPosition: p => [p[1], p[0]],       // deck espera [lng, lat]
+    getWeight: 1,
+    radiusPixels: 18,
+    intensity: 1,
+    threshold: 0.05,
     opacity: 0.75,
-    maxIntensity: 12,
-    gradient: [
-      'rgba(0, 0, 0, 0)',
-      'rgba(0, 31, 63, 0.5)',
-      'rgba(0, 100, 180, 0.7)',
-      'rgba(0, 160, 240, 0.85)',
-      'rgba(0, 212, 255, 0.95)',
-      'rgba(127, 230, 255, 1)',
-      'rgba(255, 255, 255, 1)',
+    colorRange: [
+      [0, 31, 63], [0, 100, 180], [0, 160, 240],
+      [0, 212, 255], [127, 230, 255], [255, 255, 255],
     ],
   });
+  if (!deckOverlay) { deckOverlay = new deck.GoogleMapsOverlay({ layers: [layer] }); deckOverlay.setMap(map); }
+  else deckOverlay.setProps({ layers: [layer] });
   document.getElementById('kBici').textContent = DATA.bici.total_viajes.toLocaleString('es-MX');
 }
 
@@ -1116,6 +1113,7 @@ setInterval(() => {
 }, 30000);
 </script>
 
-<script defer src="https://maps.googleapis.com/maps/api/js?key=<?= $api_key ?>&libraries=visualization&callback=initMap&v=quarterly"></script>
+<script src="https://unpkg.com/deck.gl@8.9.35/dist.min.js"></script>
+<script defer src="https://maps.googleapis.com/maps/api/js?key=<?= $api_key ?>&callback=initMap&v=quarterly"></script>
 
 <?php require __DIR__ . '/../../views/layout/kt_bottom.php'; ?>
