@@ -73,7 +73,12 @@ require __DIR__ . '/../../views/layout/kt_top.php';
         <h1 class="text-2xl font-bold text-white">Briefing del Alcalde</h1>
         <p class="text-sm opacity-90 mt-1"><?= $nombre ?> · corte al <?= date('d/m/Y') ?>. Dónde poner el siguiente peso, con dato en mano.</p>
       </div>
-      <a href="index.php" class="text-sm font-semibold px-3 py-2 rounded-lg" style="background:rgba(255,255,255,.14);color:#fff">← Volver al tablero</a>
+      <div class="flex items-center gap-2">
+        <a href="video.php" class="text-sm font-semibold px-3 py-2 rounded-lg inline-flex items-center gap-1.5" style="background:#e0872b;color:#fff">
+          <i class="ki-filled ki-play"></i> Ver resumen en video
+        </a>
+        <a href="index.php" class="text-sm font-semibold px-3 py-2 rounded-lg" style="background:rgba(255,255,255,.14);color:#fff">← Volver al tablero</a>
+      </div>
     </div>
   </div>
 
