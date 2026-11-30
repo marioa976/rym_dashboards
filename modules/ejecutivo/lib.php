@@ -115,6 +115,111 @@ function ej_obras_estatus(PDO $pdo): array {
 }
 
 /* =====================================================================
+ *  INTELIGENCIA DE GOBIERNO — capa derivada, pura (sin DB), reutilizable
+ *  La consumen index.php, briefing.php, el artefacto y el video.
+ * ===================================================================== */
+
+/**
+ * Cruza la matriz por delegación en inteligencia accionable:
+ *   - Normaliza cada métrica 0..1 (min-max entre las 7 delegaciones).
+ *   - Calcula NECESIDAD (demanda ciudadana + vulnerabilidad social) vs
+ *     RESPUESTA (inversión + obra), y la BRECHA = necesidad - respuesta.
+ *     Brecha > 0 ⇒ delegación relativamente desatendida (prioridad).
+ *   - Clasifica cada delegación en un cuadrante demanda×inversión.
+ *   - Genera alertas por reglas y mide el hueco de calidad de dato.
+ *
+ * @param array      $matriz  salida de ej_matriz() (7 deleg + 'Otras / sin ubicar')
+ * @param array      $kpis    salida de ej_kpis()
+ * @param array|null $qrobici salida de ej_qrobici() (para viajes por delegación)
+ * @return array ['rows'=>[...orden por brecha desc], 'alerts'=>[...], 'gap'=>[...], 'medianas'=>[...], 'keys'=>[...]]
+ */
+function ej_inteligencia(array $matriz, array $kpis, ?array $qrobici = null): array {
+    $degs = ej_delegaciones();
+    $keys = ['obras','inv','areas','dif','tickets','bloque','qrobici'];
+
+    $M = [];
+    foreach ($degs as $d) {
+        $r = $matriz[$d] ?? [];
+        $M[$d] = [
+            'obras'   => (int)($r['obras'] ?? 0),
+            'inv'     => (float)($r['inv'] ?? 0),
+            'areas'   => (int)($r['areas'] ?? 0),
+            'dif'     => (int)($r['dif'] ?? 0),
+            'tickets' => (int)($r['tickets'] ?? 0),
+            'bloque'  => (int)($r['bloque'] ?? 0),
+            'qrobici' => (int)($qrobici['por_deleg'][$d] ?? ($r['qrobici'] ?? 0)),
+        ];
+    }
+
+    $min = []; $max = [];
+    foreach ($keys as $k) { $v = array_column($M, $k); $min[$k] = $v ? min($v) : 0; $max[$k] = $v ? max($v) : 0; }
+    $norm = function(string $d, string $k) use ($M, $min, $max): float {
+        $rg = $max[$k] - $min[$k];
+        return $rg > 0 ? ($M[$d][$k] - $min[$k]) / $rg : 0.0;
+    };
+    $median = function(string $k) use ($M): float {
+        $v = array_column($M, $k); sort($v); $n = count($v);
+        if (!$n) return 0.0;
+        return $n % 2 ? (float)$v[intdiv($n, 2)] : ($v[$n/2 - 1] + $v[$n/2]) / 2;
+    };
+    $medT = $median('tickets'); $medInv = $median('inv');
+    $medAreas = $median('areas'); $medDif = $median('dif');
+
+    $rows = [];
+    foreach ($degs as $d) {
+        $necesidad = ($norm($d,'tickets') + $norm($d,'dif')) / 2;
+        $respuesta = ($norm($d,'inv')     + $norm($d,'obras')) / 2;
+        $brecha    = $necesidad - $respuesta;
+        $rows[$d] = [
+            'deleg'     => $d,
+            'm'         => $M[$d],
+            'norm'      => array_combine($keys, array_map(fn($k)=>round($norm($d,$k),3), $keys)),
+            'necesidad' => round($necesidad, 3),
+            'respuesta' => round($respuesta, 3),
+            'brecha'    => round($brecha, 3),
+            'score'     => round($brecha * 100, 1),          // -100 (sobreatendida) .. +100 (desatendida)
+            'cuad'      => ($M[$d]['tickets'] >= $medT ? 'D' : 'd') . ($M[$d]['inv'] >= $medInv ? 'I' : 'i'),
+        ];
+    }
+    uasort($rows, fn($a, $b) => $b['brecha'] <=> $a['brecha']);   // prioridad de atención primero
+
+    $alerts = [];
+    foreach ($rows as $d => $r) {
+        if ($r['m']['tickets'] >= $medT && $r['m']['inv'] < $medInv)
+            $alerts[] = ['sev'=>'alta','deleg'=>$d,'tipo'=>'Desatención',
+                'msg'=>"Demanda ciudadana por arriba de la mediana con inversión por debajo. Candidata a reasignación de recursos."];
+        if ($r['m']['dif'] >= $medDif && $r['m']['areas'] < $medAreas)
+            $alerts[] = ['sev'=>'media','deleg'=>$d,'tipo'=>'Déficit de equipamiento',
+                'msg'=>"Alta vulnerabilidad social (DIF) con pocas áreas verdes. Priorizar espacio público."];
+    }
+
+    $totT = (int)($kpis['zendesk']['n'] ?? 0);
+    $geoT = (int)($kpis['zendesk']['geo'] ?? 0);
+    $sinU = (int)($matriz['Otras / sin ubicar']['tickets'] ?? 0);
+    $gap = [
+        'tickets_total'     => $totT,
+        'tickets_geo'       => $geoT,
+        'tickets_sin_deleg' => $sinU,
+        'pct_sin_deleg'     => $totT ? round($sinU / $totT * 100, 1) : 0,
+        'pct_geo'           => $totT ? round($geoT / $totT * 100, 1) : 0,
+    ];
+    if ($gap['pct_sin_deleg'] >= 20)
+        $alerts[] = ['sev'=>'alta','deleg'=>'—','tipo'=>'Calidad de dato',
+            'msg'=>"{$gap['pct_sin_deleg']}% de los tickets no tienen delegación asignada; limita la lectura territorial de todo el tablero."];
+
+    // ordena alertas por severidad (alta primero)
+    usort($alerts, fn($a,$b)=>($a['sev']==='alta'?0:1) <=> ($b['sev']==='alta'?0:1));
+
+    return [
+        'rows'     => array_values($rows),
+        'alerts'   => $alerts,
+        'gap'      => $gap,
+        'medianas' => ['tickets'=>$medT,'inv'=>$medInv,'areas'=>$medAreas,'dif'=>$medDif],
+        'keys'     => $keys,
+    ];
+}
+
+/* =====================================================================
  *  QROBICI (BD remota) — agregado cacheado y resiliente
  * ===================================================================== */
 
