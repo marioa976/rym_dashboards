@@ -55,6 +55,14 @@ require __DIR__ . '/../../views/layout/kt_top.php';
   .sdm-tip{font:500 12px Montserrat,sans-serif;background:rgba(7,12,24,.92);color:#eaf0fb;
     border:1px solid rgba(120,160,230,.35);border-radius:9px;padding:8px 10px;pointer-events:none}
   .sdm-tip b{color:#7fd4ff}
+  .sdm-wifilabel{position:absolute;z-index:5;transform:translate(-50%,-140%);pointer-events:none;
+    font:700 12px Montserrat,sans-serif;color:#eafcff;white-space:nowrap;max-width:280px;
+    background:rgba(6,18,28,.92);border:1px solid rgba(127,232,223,.55);border-radius:9px;
+    padding:7px 11px;box-shadow:0 0 22px -4px rgba(16,210,185,.7);text-shadow:0 0 10px rgba(127,232,223,.5)}
+  .sdm-wifilabel .d{display:block;font-weight:500;font-size:10.5px;color:#8fd9d0;margin-top:2px;
+    text-transform:uppercase;letter-spacing:.5px}
+  .sdm-wifilabel::after{content:"";position:absolute;left:50%;top:100%;transform:translateX(-50%);
+    border:6px solid transparent;border-top-color:rgba(127,232,223,.55)}
   .sdm-loading{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;z-index:4;
     color:#9fb6d8;font:600 14px Montserrat,sans-serif;background:#05070f}
   .sdm-spin{width:22px;height:22px;border:2px solid rgba(127,168,224,.25);border-top-color:#7fd4ff;
@@ -99,6 +107,8 @@ require __DIR__ . '/../../views/layout/kt_top.php';
     <button class="sdm-ico" id="sdm-full" title="Pantalla completa"><i class="ki-filled ki-maximize"></i></button>
   </div>
 
+  <div class="sdm-wifilabel" id="sdm-wifilabel" style="display:none"></div>
+
   <div class="sdm-loading" id="sdm-loading"><span class="sdm-spin"></span>Construyendo la ciudad…</div>
 </div>
 
@@ -115,7 +125,7 @@ const MAX_H = 5200, TRIP_Z = 5600, LOOP = 2200, TRAIL = 220, ANIM_SPEED = 7, WIF
 
 let DATA = null, maxv = {}, deckgl = null, metric = 'demanda';
 let time = 0, orbit = true, showTrips = true, userDrag = false, tripData = [];
-let showWifi = true, wifiData = [], clock = 0, pulse = 1;
+let showWifi = true, wifiData = [], clock = 0, pulse = 1, selectedWifi = null;
 
 const HERO  = {longitude:-100.401, latitude:20.588, zoom:10.25, pitch:52, bearing:-22};
 const START = {longitude:-100.401, latitude:20.760, zoom:8.7,  pitch:6,  bearing:-22};
@@ -148,20 +158,41 @@ function buildLayers(){
   if (showWifi && wifiData.length){
     const glow = {blend:true, blendFunc:[770,1], depthTest:false};   // aditivo = brillo
     layers.push(new deck.ScatterplotLayer({
-      id:'wifi-halo', data:wifiData, getPosition:d=>d, radiusUnits:'pixels',
+      id:'wifi-halo', data:wifiData, getPosition:d=>d.position, radiusUnits:'pixels',
       getRadius:10*pulse, radiusMinPixels:4, radiusMaxPixels:26,
-      getFillColor:[16,210,185,50], stroked:false, filled:true, parameters:glow,
+      getFillColor:[16,210,185,50], stroked:false, filled:true, parameters:glow, pickable:true,
     }));
     layers.push(new deck.ScatterplotLayer({
-      id:'wifi-core', data:wifiData, getPosition:d=>d, radiusUnits:'pixels',
+      id:'wifi-core', data:wifiData, getPosition:d=>d.position, radiusUnits:'pixels',
       getRadius:3.2*pulse, radiusMinPixels:1.6, radiusMaxPixels:7,
-      getFillColor:[200,255,248,235], stroked:false, filled:true, parameters:glow,
+      getFillColor:[200,255,248,235], stroked:false, filled:true, parameters:glow, pickable:true,
     }));
   }
   return layers;
 }
 
-function render(){ if(deckgl) deckgl.setProps({viewState, layers:buildLayers()}); }
+function render(){ if(deckgl) deckgl.setProps({viewState, layers:buildLayers()}); positionWifiLabel(); }
+
+const esc = s => String(s==null?'':s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+function showWifiLabel(o){
+  selectedWifi = o;
+  const el = document.getElementById('sdm-wifilabel');
+  el.innerHTML = esc(o.name) + (o.deleg ? `<span class="d">📶 ${esc(o.deleg)}</span>` : '');
+  el.style.display = 'block';
+  positionWifiLabel();
+}
+function hideWifiLabel(){ selectedWifi = null; document.getElementById('sdm-wifilabel').style.display = 'none'; }
+function positionWifiLabel(){
+  if(!selectedWifi || !deckgl) return;
+  const el = document.getElementById('sdm-wifilabel');
+  try {
+    const vp = deckgl.getViewports && deckgl.getViewports()[0];
+    if(!vp){ return; }
+    const xy = vp.project([selectedWifi.position[0], selectedWifi.position[1]]);
+    el.style.left = xy[0] + 'px';
+    el.style.top  = xy[1] + 'px';
+  } catch(e){ /* viewport aún no listo */ }
+}
 
 function setMetric(m){
   metric = m;
@@ -216,9 +247,14 @@ function initDeck(){
   }
   deckgl = new deck.Deck({
     canvas:'sdm-deck', viewState, controller:{dragRotate:true, touchRotate:true, inertia:260},
-    parameters:{clearColor:[0.02,0.03,0.06,1]}, effects, layers:[],
+    parameters:{clearColor:[0.02,0.03,0.06,1]}, effects, layers:[], pickingRadius:9,
     onViewStateChange:({viewState:vs})=>{ viewState = vs; render(); },
     onInteractionStateChange:(s)=>{ if(s.isDragging){ userDrag = true; setOrbit(false); } },
+    onClick:(info)=>{
+      if(info && info.object && info.layer && info.layer.id && info.layer.id.indexOf('wifi')===0)
+        showWifiLabel(info.object);
+      else hideWifiLabel();
+    },
     getTooltip:({object})=>{
       if(!object || !object.properties) return null;
       const p = object.properties, M = METRICS[metric];
@@ -241,7 +277,7 @@ fetch(DATA_URL).then(r=>r.json()).then(d=>{
     const dur = LOOP*(0.3+Math.random()*0.25), start = Math.random()*(LOOP*0.7), seg = dur/Math.max(1,p3.length-1);
     return {path:p3, ts:p3.map((_,i)=>start+i*seg)};
   });
-  wifiData = (d.wifi||[]).map(p=>[p[0], p[1], WIFI_Z]);
+  wifiData = (d.wifi||[]).map(w=>({position:[w.p[0], w.p[1], WIFI_Z], name:w.n, deleg:w.d}));
   document.getElementById('sdm-loading').style.display = 'none';
   initDeck();
   setMetric('demanda');
@@ -262,7 +298,8 @@ document.getElementById('sdm-trips').addEventListener('click', ()=>{
   showTrips = !showTrips; document.getElementById('sdm-trips').classList.toggle('on', showTrips); render();
 });
 document.getElementById('sdm-wifi').addEventListener('click', ()=>{
-  showWifi = !showWifi; document.getElementById('sdm-wifi').classList.toggle('on', showWifi); render();
+  showWifi = !showWifi; document.getElementById('sdm-wifi').classList.toggle('on', showWifi);
+  if(!showWifi) hideWifiLabel(); render();
 });
 document.getElementById('sdm-full').addEventListener('click', ()=>{
   const s = document.getElementById('sdm-stage');

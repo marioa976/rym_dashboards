@@ -18,7 +18,7 @@ require_once __DIR__ . '/../ejecutivo/lib.php';       // ej_pdo, ej_matriz, ej_e
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
 
-$cache = sys_get_temp_dir() . '/salademando_v2.json';
+$cache = sys_get_temp_dir() . '/salademando_v3.json';
 if (!isset($_GET['fresh']) && is_file($cache) && (time() - filemtime($cache)) < 1800) {
     readfile($cache);
     exit;
@@ -130,9 +130,13 @@ try {
 // --- WiFi gratuito (puntos ubicados, capa de luces) ------------------------
 $wifi = [];
 try {
-    foreach ($pdo->query("SELECT lng, lat FROM wifi_puntos
+    foreach ($pdo->query("SELECT nombre, delegacion_geo, lng, lat FROM wifi_puntos
                           WHERE activo=1 AND lat IS NOT NULL AND lng IS NOT NULL") as $r)
-        $wifi[] = [round((float)$r['lng'], 6), round((float)$r['lat'], 6)];   // [lng, lat]
+        $wifi[] = [
+            'n' => (string)$r['nombre'],
+            'd' => $r['delegacion_geo'],
+            'p' => [round((float)$r['lng'], 6), round((float)$r['lat'], 6)],   // [lng, lat]
+        ];
 } catch (Throwable $e) { /* capa opcional */ }
 
 $payload = [
