@@ -9,7 +9,8 @@
 declare(strict_types=1);
 require_once __DIR__ . '/config.php';     // guard: require_module('salademando')
 
-$dataUrl  = url('modules/salademando/data.php');
+$dataUrl   = url('modules/salademando/data.php');
+$routesUrl = url('assets/data/transporte_rutas.json');   // red AMEQ (lazy, al prender)
 $ktTitle  = 'Sala de Mando';
 $ktActive = 'salademando';
 $ktFluid  = true;
@@ -104,6 +105,7 @@ require __DIR__ . '/../../views/layout/kt_top.php';
     <button class="sdm-ico on" id="sdm-orbit" title="Órbita automática"><i class="ki-filled ki-arrows-circle"></i></button>
     <button class="sdm-ico on" id="sdm-trips" title="Viajes en vivo"><i class="ki-filled ki-abstract-25"></i></button>
     <button class="sdm-ico on" id="sdm-wifi" title="WiFi gratuito"><i class="ki-filled ki-wifi"></i></button>
+    <button class="sdm-ico" id="sdm-routes" title="Rutas de transporte"><i class="ki-filled ki-bus"></i></button>
     <button class="sdm-ico" id="sdm-full" title="Pantalla completa"><i class="ki-filled ki-maximize"></i></button>
   </div>
 
@@ -115,17 +117,21 @@ require __DIR__ . '/../../views/layout/kt_top.php';
 <script src="https://unpkg.com/deck.gl@8.9.35/dist.min.js"></script>
 <script>
 const DATA_URL = <?= json_encode($dataUrl, JSON_UNESCAPED_SLASHES) ?>;
+const ROUTES_URL = <?= json_encode($routesUrl, JSON_UNESCAPED_SLASHES) ?>;
+const RED3D = {T:[90,170,255],C:[255,180,90],L:[120,230,150],M:[200,130,240],MV:[90,230,230],QV:[255,120,120],
+  R:[150,170,200],CH:[255,160,80],AIQ:[180,195,205],UAQ:[90,235,200],TAXI:[255,225,90],OTRA:[160,175,200]};
 
 const METRICS = {
   demanda:      {label:'Demanda ciudadana', prop:'demanda',      fmt:v=>Math.round(v).toLocaleString('es-MX'),            unit:'reportes + DIF', c0:[46,64,120], c1:[232,90,71]},
   inversion:    {label:'Inversión en obra', prop:'inversion',    fmt:v=>'$'+(v>=1e6?(v/1e6).toFixed(0)+' MDP':Math.round(v).toLocaleString('es-MX')), unit:'ejercido', c0:[22,52,96], c1:[79,148,224]},
   rentabilidad: {label:'Rentabilidad electoral', prop:'rentabilidad', fmt:v=>v.toFixed(1)+'%',                            unit:'voto PAN', c0:[52,38,92], c1:[200,80,220]},
 };
-const MAX_H = 5200, TRIP_Z = 5600, LOOP = 2200, TRAIL = 220, ANIM_SPEED = 7, WIFI_Z = 300;
+const MAX_H = 5200, TRIP_Z = 5600, LOOP = 2200, TRAIL = 220, ANIM_SPEED = 7, WIFI_Z = 300, ROUTE_Z = 60;
 
 let DATA = null, maxv = {}, deckgl = null, metric = 'demanda';
 let time = 0, orbit = true, showTrips = true, userDrag = false, tripData = [];
 let showWifi = true, wifiData = [], clock = 0, pulse = 1, selectedWifi = null;
+let showRoutes = false, routes3d = null, routesLoading = false;
 
 const HERO  = {longitude:-100.401, latitude:20.588, zoom:10.25, pitch:52, bearing:-22};
 const START = {longitude:-100.401, latitude:20.760, zoom:8.7,  pitch:6,  bearing:-22};
@@ -154,6 +160,11 @@ function buildLayers(){
     id:'trips', data:tripData, getPath:d=>d.path, getTimestamps:d=>d.ts,
     getColor:[110,226,255], opacity:0.85, widthMinPixels:2, jointRounded:true, capRounded:true,
     trailLength:TRAIL, currentTime:time, fadeTrail:true,
+  }));
+  if (showRoutes && routes3d && routes3d.length) layers.push(new deck.PathLayer({
+    id:'rutas', data:routes3d, getPath:d=>d.path, getColor:d=>[...(RED3D[d.red]||RED3D.OTRA),190],
+    widthUnits:'pixels', getWidth:1.8, widthMinPixels:1, capRounded:true, jointRounded:true,
+    parameters:{depthTest:false}, pickable:true, autoHighlight:true, highlightColor:[255,255,255,230],
   }));
   if (showWifi && wifiData.length){
     const glow = {blend:true, blendFunc:[770,1], depthTest:false};   // aditivo = brillo
@@ -256,6 +267,11 @@ function initDeck(){
       else hideWifiLabel();
     },
     getTooltip:({object})=>{
+      if(object && object.c){   // ruta de transporte
+        return {html:`<div class="sdm-tip"><b>🚌 ${object.c}</b><br>${object.od||''}`+
+          `<br><span style="color:#9fb6d8">${object.km?object.km+' km':''} · red ${object.red}</span></div>`,
+          style:{background:'transparent', boxShadow:'none'}};
+      }
       if(!object || !object.properties) return null;
       const p = object.properties, M = METRICS[metric];
       return {html:`<div class="sdm-tip"><b>${p.nombre}</b><br>${M.label}: ${M.fmt(+p[M.prop]||0)}<br>`+
@@ -300,6 +316,19 @@ document.getElementById('sdm-trips').addEventListener('click', ()=>{
 document.getElementById('sdm-wifi').addEventListener('click', ()=>{
   showWifi = !showWifi; document.getElementById('sdm-wifi').classList.toggle('on', showWifi);
   if(!showWifi) hideWifiLabel(); render();
+});
+function loadRoutes3d(){
+  if(routes3d || routesLoading){ render(); return; }
+  routesLoading = true;
+  fetch(ROUTES_URL).then(r=>r.json()).then(j=>{
+    routes3d = (j.rutas||[]).map(r=>({ c:r.c, od:r.od, km:r.km, red:r.red,
+      path:r.p.map(pt=>[pt[0], pt[1], ROUTE_Z]) }));
+    routesLoading = false; render();
+  }).catch(err=>{ routesLoading = false; console.error('[salademando] rutas', err); });
+}
+document.getElementById('sdm-routes').addEventListener('click', ()=>{
+  showRoutes = !showRoutes; document.getElementById('sdm-routes').classList.toggle('on', showRoutes);
+  if(showRoutes) loadRoutes3d(); else render();
 });
 document.getElementById('sdm-full').addEventListener('click', ()=>{
   const s = document.getElementById('sdm-stage');

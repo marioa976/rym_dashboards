@@ -516,6 +516,17 @@ function ej_transporte_meta(): array {
     return $out;
 }
 
+/** Meta de puntos de recarga (lee el encabezado del asset). */
+function ej_recarga_meta(): array {
+    $f = __DIR__ . '/../../assets/data/transporte_recarga.json';
+    $out = ['n' => 0];
+    try {
+        $h = @file_get_contents($f, false, null, 0, 120);
+        if ($h && preg_match('/"n":(\d+)/', $h, $m)) $out['n'] = (int)$m[1];
+    } catch (Throwable $e) {}
+    return $out;
+}
+
 /** Capa de WiFi gratuito (puntos ubicados con meta ligera). */
 function ej_capa_wifi(PDO $pdo): array {
     $out = [];
