@@ -16,7 +16,7 @@ $__cfg    = require __DIR__ . '/../../config/config.php';
 
 /** Icono keenicon por clave de módulo. */
 $__icons = [
-    'ejecutivo' => 'chart-line-star', 'dif' => 'heart', 'zendesk' => 'abstract-14',
+    'salademando' => 'technology-3', 'ejecutivo' => 'chart-line-star', 'dif' => 'heart', 'zendesk' => 'abstract-14',
     'qrobici' => 'route', 'electoral' => 'map', 'qrobus' => 'bus',
     'bloque' => 'technology-4', 'areasverdes' => 'tree', 'obras' => 'abstract-26',
     'cuadrillas' => 'delivery',
