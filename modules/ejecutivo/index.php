@@ -16,6 +16,7 @@ require_once __DIR__ . '/lib.php';
 $nombre = htmlspecialchars((string)(Auth::user()['nombre'] ?? 'usuario'));
 $kpis = ['obras'=>['n'=>0,'inv'=>0,'term'=>0],'areas'=>['n'=>0],'dif'=>['n'=>0,'geo'=>0],'zendesk'=>['n'=>0,'geo'=>0],'bloque'=>['n'=>0],'wifi'=>['n'=>0,'geo'=>0]];
 $matriz = []; $estatus = []; $qrobici = null; $dbError = null; $intel = ['rows'=>[],'alerts'=>[],'gap'=>[]];
+$tmeta = ej_transporte_meta();   // red de transporte (asset, no DB)
 try {
     $pdo = ej_pdo();
     $kpis = ej_kpis($pdo);
@@ -125,6 +126,7 @@ require __DIR__ . '/../../views/layout/kt_top.php';
       ['Bloque',       (float)$kpis['bloque']['n'], '', 'beneficiarios', '#159c9c', '../bloque/index.php'],
       ['Qrobici',      $qrobici ? (float)$qrobici['kpis']['viajes'] : 0, $qrobici?'':'—', $qrobici ? number_format($qrobici['kpis']['estaciones']).' estaciones · '.number_format($qrobici['kpis']['km']).' km' : 'sin conexión remota', '#e0872b', '../qrobici/index.php'],
       ['WiFi gratuito', (float)$kpis['wifi']['n'], '', number_format($kpis['wifi']['geo']).' ubicados en mapa', '#0ea5a3', 'mapa.php'],
+      ['Transporte',   (float)$tmeta['n'], '', number_format($tmeta['km']).' km de red', '#18407a', 'mapa.php'],
     ];
     foreach ($tiles as [$t, $v, $raw, $s, $ac, $href]): ?>
       <a class="ej-fade kt-card hover:shadow-md transition-shadow" href="<?= $href ?>" style="border-inline-start:4px solid <?= $ac ?>">

@@ -503,6 +503,19 @@ function ej_capa_areas(PDO $pdo): array {
     return $out;
 }
 
+/** Meta de la red de transporte (lee el encabezado del asset, sin parsear todo). */
+function ej_transporte_meta(): array {
+    $f = __DIR__ . '/../../assets/data/transporte_rutas.json';
+    $out = ['n' => 0, 'km' => 0];
+    try {
+        $h = @file_get_contents($f, false, null, 0, 160);
+        if ($h && preg_match('/"n":(\d+),"km":(\d+)/', $h, $m)) {
+            $out['n'] = (int)$m[1]; $out['km'] = (int)$m[2];
+        }
+    } catch (Throwable $e) {}
+    return $out;
+}
+
 /** Capa de WiFi gratuito (puntos ubicados con meta ligera). */
 function ej_capa_wifi(PDO $pdo): array {
     $out = [];

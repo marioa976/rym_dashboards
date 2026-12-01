@@ -72,6 +72,10 @@ require __DIR__ . '/../../views/layout/kt_top.php';
         <span><span class="lbl"><span class="ej-sw" style="background:#0ea5a3"></span>📶 WiFi gratuito</span><span class="sub" id="s-wifi">marcadores · puntos de conexión</span></span>
       </label>
       <label class="ej-layer">
+        <input type="checkbox" id="l-transporte">
+        <span><span class="lbl"><span class="ej-sw" style="background:#18407a"></span>🚌 Rutas de transporte</span><span class="sub" id="s-transporte">red AMEQ · carga al prender</span></span>
+      </label>
+      <label class="ej-layer">
         <input type="checkbox" id="l-tickets">
         <span><span class="lbl"><span class="ej-sw" style="background:#005ab2"></span>📮 Tickets Zendesk</span><span class="sub" id="s-tickets">mapa de calor · carga al prender</span></span>
       </label>
@@ -126,7 +130,10 @@ const DCOLOR={}; DELEGS.forEach((d,i)=>DCOLOR[d]=PALETA[i%PALETA.length]);
 let map, info, boundary=null, blabels=[], mkObras=[], mkAreas=[], mkWifi=[], mkEst=[];
 let deckOverlay=null;
 const heat = { tickets:{data:null,loading:false}, dif:{data:null,loading:false}, qrcalor:{data:null,loading:false} };
-const on = { limites:true, obras:true, areas:true, wifi:true, tickets:false, dif:false, qrobici:false, qrcalor:false,
+let routesData=null, routesLoading=false;
+const RED_COLOR={T:[0,90,178],C:[224,135,43],L:[46,158,91],M:[142,68,173],MV:[21,156,156],QV:[192,57,43],
+  R:[52,73,94],CH:[211,84,0],AIQ:[127,140,141],UAQ:[26,188,156],TAXI:[241,196,15],OTRA:[120,130,150]};
+const on = { limites:true, obras:true, areas:true, wifi:true, transporte:false, tickets:false, dif:false, qrobici:false, qrcalor:false,
              waze:false, wz_hazard:true, wz_closed:true, wz_accident:true, wz_jam:true, wz_jams:true };
 const maxViajes = Math.max(1, ...ESTACIONES.map(e=>e.v||0));
 
@@ -241,13 +248,36 @@ function heatLayer(id, pts, ramp){
 const RAMP_TICKETS=[[224,235,247],[122,170,220],[49,110,180],[0,90,178],[10,45,110]];
 const RAMP_DIF=[[237,231,246],[190,160,220],[142,68,173],[110,44,140],[74,20,100]];
 const RAMP_QROBICI=[[255,243,224],[255,204,128],[255,152,0],[230,110,0],[150,60,0]];
+function redColor(r){ return RED_COLOR[r]||RED_COLOR.OTRA; }
+function routesLayer(rutas){
+  return new deck.PathLayer({
+    id:'transporte', data:rutas, getPath:d=>d.p, getColor:d=>[...redColor(d.red),175],
+    widthUnits:'pixels', getWidth:2.2, widthMinPixels:1.3, capRounded:true, jointRounded:true,
+    pickable:true, autoHighlight:true, highlightColor:[255,255,255,230],
+    onClick:({object,coordinate})=>{ if(!object||!coordinate) return;
+      info.setContent(`<div style="font-family:Montserrat,Arial;max-width:235px"><b style="color:#18407a">🚌 ${esc(object.c)}</b>`+
+        `<div style="font-size:12px;margin-top:3px">${esc(object.od||'')}</div>`+
+        `<div style="font-size:11px;color:#777;margin-top:2px">${object.km?object.km+' km':''}${object.n?' · nocturna':''} · red ${esc(object.red)}</div></div>`);
+      info.setPosition({lat:coordinate[1],lng:coordinate[0]}); info.open(map); },
+  });
+}
 function rebuildDeck(){
   const layers=[];
+  if(on.transporte && routesData)     layers.push(routesLayer(routesData));
   if(on.tickets && heat.tickets.data) layers.push(heatLayer('h-tickets',heat.tickets.data,RAMP_TICKETS));
   if(on.dif && heat.dif.data)         layers.push(heatLayer('h-dif',heat.dif.data,RAMP_DIF));
   if(on.qrcalor && heat.qrcalor.data) layers.push(heatLayer('h-qrcalor',heat.qrcalor.data,RAMP_QROBICI));
-  if(!deckOverlay){ deckOverlay=new deck.GoogleMapsOverlay({layers}); deckOverlay.setMap(map); }
+  if(!deckOverlay){ deckOverlay=new deck.GoogleMapsOverlay({layers,pickable:true}); deckOverlay.setMap(map); }
   else deckOverlay.setProps({layers});
+}
+function loadRoutes(){
+  if(routesData || routesLoading){ rebuildDeck(); return; }
+  routesLoading=true; $('s-transporte').innerHTML='<span class="ej-load">cargando…</span>';
+  fetch('data.php?layer=transporte').then(r=>r.json()).then(j=>{
+    routesData = j.rutas||[]; routesLoading=false;
+    $('s-transporte').textContent = (j.n||routesData.length)+' rutas · '+(j.km||0).toLocaleString()+' km';
+    rebuildDeck();
+  }).catch(()=>{ routesLoading=false; $('s-transporte').textContent='error al cargar'; });
 }
 /* name = clave de estado/DOM ; layerParam = capa en data.php (por defecto = name) */
 function loadHeat(name, layerParam){
@@ -312,6 +342,7 @@ function applyAll(){
   mkAreas.forEach(m=>m.setMap(on.areas?map:null));
   mkWifi.forEach(m=>m.setMap(on.wifi?map:null));
   mkEst.forEach(m=>m.setMap(on.qrobici?map:null));
+  if(on.transporte) loadRoutes();
   if(on.tickets) loadHeat('tickets');
   if(on.dif) loadHeat('dif');
   if(on.qrcalor) loadHeat('qrcalor','qrobici_calor');
@@ -319,7 +350,7 @@ function applyAll(){
   rebuildDeck();
 }
 
-[['l-limites','limites'],['l-obras','obras'],['l-areas','areas'],['l-wifi','wifi'],['l-tickets','tickets'],['l-dif','dif'],['l-qrobici','qrobici'],['l-qrcalor','qrcalor']]
+[['l-limites','limites'],['l-obras','obras'],['l-areas','areas'],['l-wifi','wifi'],['l-transporte','transporte'],['l-tickets','tickets'],['l-dif','dif'],['l-qrobici','qrobici'],['l-qrcalor','qrcalor']]
   .forEach(([id,key])=>$(id).addEventListener('change',()=>{ on[key]=$(id).checked; applyAll(); }));
 
 // Waze: padre + subcategorías

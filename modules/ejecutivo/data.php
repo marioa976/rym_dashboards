@@ -23,6 +23,10 @@ try {
         case 'waze':
             $w = ej_waze();
             echo json_encode($w, JSON_UNESCAPED_UNICODE); exit;   // estructura propia (alerts+jams)
+        case 'transporte':
+            $f = __DIR__ . '/../../assets/data/transporte_rutas.json';   // asset precalculado (rutas AMEQ)
+            if (is_file($f)) { readfile($f); } else { echo json_encode(['n'=>0,'km'=>0,'rutas'=>[]]); }
+            exit;
         default:
             http_response_code(400);
             echo json_encode(['ok'=>false,'error'=>'Capa desconocida']); exit;
