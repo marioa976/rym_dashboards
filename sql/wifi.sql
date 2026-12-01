@@ -5,6 +5,9 @@
 --  consume el tablero EJECUTIVO (capa del mapa + KPI + matriz por deleg).
 --  Mismo patrón que areas_verdes: la delegación REAL se deriva con
 --  ST_Contains contra delegaciones_geo (KMZ oficial), no del domicilio.
+--  Coords recuperadas por geocodificación para los que venían con
+--  longitude=0 (la latitud original era válida); 176 U.D. San Pablo
+--  queda sin ubicar (no se pudo confirmar su longitud).
 --  Idempotente: re-ejecutar deja el mismo estado (recarga el catálogo).
 -- =====================================================================
 SET NAMES utf8mb4;
@@ -17,7 +20,7 @@ CREATE TABLE IF NOT EXISTS wifi_puntos (
   nombre          VARCHAR(255) NOT NULL,
   direccion       VARCHAR(500) NULL,
   lat             DECIMAL(10,7) NULL,
-  lng             DECIMAL(10,7) NULL COMMENT 'NULL = sin ubicar (venía longitude=0)',
+  lng             DECIMAL(10,7) NULL COMMENT 'NULL = sin ubicar',
   delegacion_geo  VARCHAR(120) NULL COMMENT 'delegación por geometría (ST_Contains)',
   activo          TINYINT(1) NOT NULL DEFAULT 1,
   creado_en       TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -26,7 +29,6 @@ CREATE TABLE IF NOT EXISTS wifi_puntos (
   KEY idx_coord (lat, lng)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
--- Por si la tabla ya existía de una versión previa:
 ALTER TABLE wifi_puntos ADD COLUMN IF NOT EXISTS delegacion_geo VARCHAR(120) NULL AFTER lng;
 
 -- 2) Carga inicial (idempotente: limpia y recarga) -----------------------
@@ -113,22 +115,21 @@ INSERT INTO wifi_puntos (no_orig, nombre, direccion, lat, lng) VALUES
 (170, 'PARQUE CHOLES', 'Choles 417, Cerrito Colorado, 76116 Santiago de Querétaro, Qro.', 20.6392642, -100.4691569),
 (171, 'JARDIN COPENHAGUE', 'Copenhague & Estocolmo, Los Sauces, 76114 Santiago de Querétaro, Qro.', 20.6247641, -100.4462987),
 (172, 'JARDIN LIVERPOOL', 'Liverpool 204, Los Sauces, 76114 Santiago de Querétaro, Qro.', 20.6231794, -100.4458241),
-(173, 'U.D. MAXEI', 'Las Huertas 103, Zona Dos Extendida. Vista Alegre 3ra Secc. 76074. Santiago de Qro.', 20.5651077, NULL),
-(174, 'C.D.C. SANTA ROSA JAUREGUI', 'Oceanía 232, Continental. Santa rosa Jáuregui, 76220.', 20.7476012, NULL),
-(175, 'U.D. EL SOL', 'Av. Felipe Carrillo Puerto. Puente del Sol II. 76114', 20.6163836, NULL),
+(173, 'U.D. MAXEI', 'Las Huertas 103, Zona Dos Extendida. Vista Alegre 3ra Secc. 76074. Santiago de Qro.', 20.5651077, -100.3797527),
+(174, 'C.D.C. SANTA ROSA JAUREGUI', 'Oceanía 232, Continental. Santa rosa Jáuregui, 76220.', 20.7476012, -100.4523338),
+(175, 'U.D. EL SOL', 'Av. Felipe Carrillo Puerto. Puente del Sol II. 76114', 20.6163836, -100.4385269),
 (176, 'U.D. SAN PABLO', 'Blvd. Bernardo Quintana 5410 LB, San Pablo, 76159', 20.6201996, NULL),
-(177, 'U.D. JURIQUILLA', 'Blvd. Villas del Mesón S/N, Juriquilla, 76226', 20.7074701, NULL),
-(178, 'U.D. 06 LA PURISIMA', 'Del Deporte 7, Hércules, 76069.', 20.6035340, NULL),
-(180, 'U.D. BELEN', 'Av. Belén 6750, Lomas de San Pedrito, 76148.', 20.6497756, NULL),
-(181, 'U.D. BELEN', 'Av. Belén 6750, Lomas de San Pedrito, 76148.', 20.6497756, NULL),
-(182, 'UD JOSE MARIA TRUCHUELO', 'Av. 4, Lomas de Casa Blanca, 76080', 20.5705837, NULL),
-(184, 'U.D. PASEOS DE SAN MIGUEL', 'Av. San Miguel. 76118', 20.6575619, NULL),
-(185, 'C.D.C. CERRITO COLORADO', 'Zacapoaxtlas 37, Cerrito Colorado, 76116', 20.6345962, NULL),
-(186, 'U.D. JOSEFA ORTIZ DE DOMINGUEZ', 'Sierra de Zimapán S/N, Centro, 76000', 20.5841579, NULL),
-(187, 'LOMAS REFORMA', 'Reforma Agraria 2da Secc, 76086', 20.5601416, NULL),
-(188, 'U.D. LA ESTACION', 'Héroe de Nacozari 39. Las Rosas, 76164', 20.6009350, NULL),
-(189, 'BICENTENARIO', 'Melcho Ocampo Poniente 3- C, 76220, Santa Rosa Jáuregui', 20.7355315, NULL),
-(190, 'C.D.C ALFALFARES', 'Camino a San Pedro Mártir S/N, Colina, Loma de Santa Cruz.', 20.6244314, NULL),
+(177, 'U.D. JURIQUILLA', 'Blvd. Villas del Mesón S/N, Juriquilla, 76226', 20.7074701, -100.4625380),
+(178, 'U.D. 06 LA PURISIMA', 'Del Deporte 7, Hércules, 76069.', 20.6035340, -100.3662708),
+(180, 'U.D. BELEN', 'Av. Belén 6750, Lomas de San Pedrito, 76148.', 20.6497756, -100.4055526),
+(182, 'UD JOSE MARIA TRUCHUELO', 'Av. 4, Lomas de Casa Blanca, 76080', 20.5705837, -100.3999600),
+(184, 'U.D. PASEOS DE SAN MIGUEL', 'Av. San Miguel. 76118', 20.6575619, -100.4720039),
+(185, 'C.D.C. CERRITO COLORADO', 'Zacapoaxtlas 37, Cerrito Colorado, 76116', 20.6345962, -100.4648217),
+(186, 'U.D. JOSEFA ORTIZ DE DOMINGUEZ', 'Sierra de Zimapán S/N, Centro, 76000', 20.5841579, -100.3779152),
+(187, 'LOMAS REFORMA', 'Reforma Agraria 2da Secc, 76086', 20.5601416, -100.3865127),
+(188, 'U.D. LA ESTACION', 'Héroe de Nacozari 39. Las Rosas, 76164', 20.6009350, -100.3980949),
+(189, 'BICENTENARIO', 'Melcho Ocampo Poniente 3- C, 76220, Santa Rosa Jáuregui', 20.7355315, -100.4487269),
+(190, 'C.D.C ALFALFARES', 'Camino a San Pedro Mártir S/N, Colina, Loma de Santa Cruz.', 20.6244314, -100.4515589),
 (192, 'PARQUE TONATIUH', 'Arcángel Gabriel 176, El Arcangel, 76113 Santiago de Querétaro, Qro.', 20.6128987, -100.4507868),
 (193, 'PARADA DE AUTOBÚS UNAM-UVM', 'Blvd. Villas de Mesón, Juriquilla. 76230. Sobre camellón entre UNAM y UVM. Entre Blvd. Universitario y Blvd. De la Campana.', 20.7056410, -100.4451290),
 (194, 'PARADA DE AUTOBÚS UAQ', 'Av. De las Ciencias, Rancho Largo. 76230. Sobre camellón frente a la Fac. de Ciencias de la UAQ. Entre 20 de Noviembre y Blvd. Del Mesón', 20.7018504, -100.4412941),
@@ -171,7 +172,6 @@ INSERT INTO wifi_puntos (no_orig, nombre, direccion, lat, lng) VALUES
 (237, 'SMA-E ZAPATA PARADA DE AUTOBÚS', 'Carr. Estatal Querétaro-San Miguel de Allende. Buenavista. 76225. En Parada de Autobuses. Esquina Calle Emiliano Zapata.', 20.8265730, -100.4684700);
 
 -- 3) Delegación por geometría (delegación real donde cae la coordenada) --
---    Mismo criterio que areas_verdes/obras: SRID 0 + READ COMMITTED.
 SET SESSION TRANSACTION ISOLATION LEVEL READ COMMITTED;
 UPDATE wifi_puntos w
   LEFT JOIN delegaciones_geo dg
