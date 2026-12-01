@@ -66,12 +66,14 @@ function ej_kpis(PDO $pdo): array {
     $dif = $q("SELECT COUNT(*) n, SUM(latitud IS NOT NULL AND latitud<>0) geo FROM padron");
     $zd  = $q("SELECT COUNT(*) n, SUM(latitud IS NOT NULL AND latitud<>0) geo FROM tickets");
     $bl  = $q("SELECT COUNT(*) n FROM bloque_usuario");
+    $wf  = $q("SELECT COUNT(*) n, SUM(lat IS NOT NULL AND lng IS NOT NULL) geo FROM wifi_puntos WHERE activo=1");
     return [
         'obras'      => ['n'=>(int)($ob['n']??0), 'inv'=>(float)($ob['inv']??0), 'term'=>(int)($ob['term']??0)],
         'areas'      => ['n'=>(int)($av['n']??0)],
         'dif'        => ['n'=>(int)($dif['n']??0), 'geo'=>(int)($dif['geo']??0)],
         'zendesk'    => ['n'=>(int)($zd['n']??0),  'geo'=>(int)($zd['geo']??0)],
         'bloque'     => ['n'=>(int)($bl['n']??0)],
+        'wifi'       => ['n'=>(int)($wf['n']??0),  'geo'=>(int)($wf['geo']??0)],
     ];
 }
 
@@ -83,7 +85,7 @@ function ej_kpis(PDO $pdo): array {
 function ej_matriz(PDO $pdo): array {
     $filas = [];
     foreach (array_merge(ej_delegaciones(), ['Otras / sin ubicar']) as $d)
-        $filas[$d] = ['obras'=>0,'inv'=>0.0,'areas'=>0,'dif'=>0,'tickets'=>0,'bloque'=>0];
+        $filas[$d] = ['obras'=>0,'inv'=>0.0,'areas'=>0,'dif'=>0,'tickets'=>0,'bloque'=>0,'wifi'=>0];
     $OTRAS = 'Otras / sin ubicar';
     $add = function(?string $raw, string $col, $val) use (&$filas, $OTRAS) {
         $d = ej_canon($raw) ?? $OTRAS;
@@ -103,6 +105,8 @@ function ej_matriz(PDO $pdo): array {
         function($r) use ($add){ $add($r['d'],'tickets',(int)$r['n']); });
     $try("SELECT sDelegacion d, COUNT(*) n FROM bloque_usuario GROUP BY sDelegacion",
         function($r) use ($add){ $add($r['d'],'bloque',(int)$r['n']); });
+    $try("SELECT delegacion_geo d, COUNT(*) n FROM wifi_puntos WHERE activo=1 GROUP BY delegacion_geo",
+        function($r) use ($add){ $add($r['d'],'wifi',(int)$r['n']); });
     return $filas;
 }
 
@@ -495,6 +499,19 @@ function ej_capa_areas(PDO $pdo): array {
         foreach ($pdo->query("SELECT nombre, COALESCE(delegacion_geo,delegacion) d, lat, lng
                                FROM areas_verdes WHERE activo=1 AND lat IS NOT NULL") as $r)
             $out[] = ['lat'=>(float)$r['lat'],'lng'=>(float)$r['lng'],'n'=>$r['nombre'],'d'=>$r['d']];
+    } catch (Throwable $e) {}
+    return $out;
+}
+
+/** Capa de WiFi gratuito (puntos ubicados con meta ligera). */
+function ej_capa_wifi(PDO $pdo): array {
+    $out = [];
+    try {
+        foreach ($pdo->query("SELECT nombre, direccion, delegacion_geo d, lat, lng
+                               FROM wifi_puntos
+                               WHERE activo=1 AND lat IS NOT NULL AND lng IS NOT NULL") as $r)
+            $out[] = ['lat'=>(float)$r['lat'],'lng'=>(float)$r['lng'],
+                      'n'=>$r['nombre'],'dir'=>$r['direccion'],'d'=>$r['d']];
     } catch (Throwable $e) {}
     return $out;
 }

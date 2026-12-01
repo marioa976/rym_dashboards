@@ -16,6 +16,7 @@ try {
     switch ($layer) {
         case 'obras':   $data = ej_capa_obras($pdo); break;
         case 'areas':   $data = ej_capa_areas($pdo); break;
+        case 'wifi':    $data = ej_capa_wifi($pdo);  break;
         case 'tickets': $data = ej_capa_calor($pdo, 'tickets'); break;
         case 'dif':     $data = ej_capa_calor($pdo, 'padron'); break;
         case 'qrobici_calor': $data = ej_qrobici_calor($pdo); break;
