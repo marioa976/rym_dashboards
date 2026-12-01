@@ -18,7 +18,7 @@ require_once __DIR__ . '/../ejecutivo/lib.php';       // ej_pdo, ej_matriz, ej_e
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
 
-$cache = sys_get_temp_dir() . '/salademando_v1.json';
+$cache = sys_get_temp_dir() . '/salademando_v2.json';
 if (!isset($_GET['fresh']) && is_file($cache) && (time() - filemtime($cache)) < 1800) {
     readfile($cache);
     exit;
@@ -127,16 +127,26 @@ try {
     }
 } catch (Throwable $e) { /* trips opcional: la escena 3D funciona sin ellos */ }
 
+// --- WiFi gratuito (puntos ubicados, capa de luces) ------------------------
+$wifi = [];
+try {
+    foreach ($pdo->query("SELECT lng, lat FROM wifi_puntos
+                          WHERE activo=1 AND lat IS NOT NULL AND lng IS NOT NULL") as $r)
+        $wifi[] = [round((float)$r['lng'], 6), round((float)$r['lat'], 6)];   // [lng, lat]
+} catch (Throwable $e) { /* capa opcional */ }
+
 $payload = [
     'generado'     => date('c'),
     'delegaciones' => ['type' => 'FeatureCollection', 'features' => $features],
     'trips'        => $trips,
+    'wifi'         => $wifi,
     'kpis'         => [
         'reportes'  => (int)($kpis['zendesk']['n'] ?? 0),
         'dif'       => (int)($kpis['dif']['n'] ?? 0),
         'inversion' => (float)($kpis['obras']['inv'] ?? 0),
         'obras'     => (int)($kpis['obras']['n'] ?? 0),
         'viajes'    => count($trips),
+        'wifi'      => count($wifi),
     ],
 ];
 

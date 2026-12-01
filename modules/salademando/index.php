@@ -72,13 +72,14 @@ require __DIR__ . '/../../views/layout/kt_top.php';
   <div class="sdm-ov sdm-topl">
     <div class="sdm-eyebrow">Querétaro Vivo · Sala de Mando</div>
     <h1 class="sdm-title">La ciudad, en relieve y en vivo</h1>
-    <div class="sdm-sub">Cada delegación se eleva según la métrica elegida. Las estelas son viajes reales de Qrobici. Arrastra para girar e inclinar.</div>
+    <div class="sdm-sub">Cada delegación se eleva según la métrica elegida. Las estelas son viajes reales de Qrobici y los puntos cian son el WiFi gratuito de la ciudad. Arrastra para girar e inclinar.</div>
   </div>
 
   <div class="sdm-kpis" id="sdm-kpis">
     <div class="sdm-kpi"><div class="n" id="k-rep">0</div><div class="l">Reportes</div></div>
     <div class="sdm-kpi"><div class="n" id="k-inv">0</div><div class="l">MDP en obra</div></div>
     <div class="sdm-kpi"><div class="n" id="k-via">0</div><div class="l">Viajes vivos</div></div>
+    <div class="sdm-kpi"><div class="n" id="k-wifi" style="color:#7fe8df">0</div><div class="l">WiFi gratuito</div></div>
   </div>
 
   <div class="sdm-legend" id="sdm-legend">
@@ -94,6 +95,7 @@ require __DIR__ . '/../../views/layout/kt_top.php';
     <div class="sdm-sep"></div>
     <button class="sdm-ico on" id="sdm-orbit" title="Órbita automática"><i class="ki-filled ki-arrows-circle"></i></button>
     <button class="sdm-ico on" id="sdm-trips" title="Viajes en vivo"><i class="ki-filled ki-abstract-25"></i></button>
+    <button class="sdm-ico on" id="sdm-wifi" title="WiFi gratuito"><i class="ki-filled ki-wifi"></i></button>
     <button class="sdm-ico" id="sdm-full" title="Pantalla completa"><i class="ki-filled ki-maximize"></i></button>
   </div>
 
@@ -109,10 +111,11 @@ const METRICS = {
   inversion:    {label:'Inversión en obra', prop:'inversion',    fmt:v=>'$'+(v>=1e6?(v/1e6).toFixed(0)+' MDP':Math.round(v).toLocaleString('es-MX')), unit:'ejercido', c0:[22,52,96], c1:[79,148,224]},
   rentabilidad: {label:'Rentabilidad electoral', prop:'rentabilidad', fmt:v=>v.toFixed(1)+'%',                            unit:'voto PAN', c0:[52,38,92], c1:[200,80,220]},
 };
-const MAX_H = 5200, TRIP_Z = 5600, LOOP = 2200, TRAIL = 220, ANIM_SPEED = 7;
+const MAX_H = 5200, TRIP_Z = 5600, LOOP = 2200, TRAIL = 220, ANIM_SPEED = 7, WIFI_Z = 300;
 
 let DATA = null, maxv = {}, deckgl = null, metric = 'demanda';
 let time = 0, orbit = true, showTrips = true, userDrag = false, tripData = [];
+let showWifi = true, wifiData = [], clock = 0, pulse = 1;
 
 const HERO  = {longitude:-100.401, latitude:20.588, zoom:10.25, pitch:52, bearing:-22};
 const START = {longitude:-100.401, latitude:20.760, zoom:8.7,  pitch:6,  bearing:-22};
@@ -142,6 +145,19 @@ function buildLayers(){
     getColor:[110,226,255], opacity:0.85, widthMinPixels:2, jointRounded:true, capRounded:true,
     trailLength:TRAIL, currentTime:time, fadeTrail:true,
   }));
+  if (showWifi && wifiData.length){
+    const glow = {blend:true, blendFunc:[770,1], depthTest:false};   // aditivo = brillo
+    layers.push(new deck.ScatterplotLayer({
+      id:'wifi-halo', data:wifiData, getPosition:d=>d, radiusUnits:'pixels',
+      getRadius:10*pulse, radiusMinPixels:4, radiusMaxPixels:26,
+      getFillColor:[16,210,185,50], stroked:false, filled:true, parameters:glow,
+    }));
+    layers.push(new deck.ScatterplotLayer({
+      id:'wifi-core', data:wifiData, getPosition:d=>d, radiusUnits:'pixels',
+      getRadius:3.2*pulse, radiusMinPixels:1.6, radiusMaxPixels:7,
+      getFillColor:[200,255,248,235], stroked:false, filled:true, parameters:glow,
+    }));
+  }
   return layers;
 }
 
@@ -183,6 +199,7 @@ function introFly(){
 
 function animate(){
   if(showTrips){ time += ANIM_SPEED; if(time>LOOP) time = 0; }
+  clock++; pulse = 1 + Math.sin(clock*0.05)*0.18;   // latido suave de las luces WiFi
   if(orbit && !userDrag){ viewState = {...viewState, bearing: viewState.bearing + 0.035}; }
   render();
   requestAnimationFrame(animate);
@@ -224,6 +241,7 @@ fetch(DATA_URL).then(r=>r.json()).then(d=>{
     const dur = LOOP*(0.3+Math.random()*0.25), start = Math.random()*(LOOP*0.7), seg = dur/Math.max(1,p3.length-1);
     return {path:p3, ts:p3.map((_,i)=>start+i*seg)};
   });
+  wifiData = (d.wifi||[]).map(p=>[p[0], p[1], WIFI_Z]);
   document.getElementById('sdm-loading').style.display = 'none';
   initDeck();
   setMetric('demanda');
@@ -232,6 +250,7 @@ fetch(DATA_URL).then(r=>r.json()).then(d=>{
   countUp('k-rep', d.kpis.reportes||0, v=>Math.round(v).toLocaleString('es-MX'));
   countUp('k-inv', (d.kpis.inversion||0)/1e6, v=>Math.round(v).toLocaleString('es-MX'));
   countUp('k-via', d.kpis.viajes||0, v=>Math.round(v).toLocaleString('es-MX'));
+  countUp('k-wifi', d.kpis.wifi||0, v=>Math.round(v).toLocaleString('es-MX'));
 }).catch(err=>{
   document.getElementById('sdm-loading').innerHTML = 'No se pudieron cargar los datos de la ciudad.';
   console.error('[salademando]', err);
@@ -241,6 +260,9 @@ document.querySelectorAll('.sdm-pill').forEach(b=>b.addEventListener('click', ()
 document.getElementById('sdm-orbit').addEventListener('click', ()=>{ userDrag = false; setOrbit(!orbit); });
 document.getElementById('sdm-trips').addEventListener('click', ()=>{
   showTrips = !showTrips; document.getElementById('sdm-trips').classList.toggle('on', showTrips); render();
+});
+document.getElementById('sdm-wifi').addEventListener('click', ()=>{
+  showWifi = !showWifi; document.getElementById('sdm-wifi').classList.toggle('on', showWifi); render();
 });
 document.getElementById('sdm-full').addEventListener('click', ()=>{
   const s = document.getElementById('sdm-stage');
