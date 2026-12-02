@@ -144,11 +144,29 @@ window.initBlMap = function(){
     secBoundary.addListener('click', e=>{ setFilter(e.feature.getProperty('s')); });
   }
 
-  mkPts = PTS.map(p=>new google.maps.Marker({position:{lat:p.lat,lng:p.lng},
-    icon:{path:google.maps.SymbolPath.CIRCLE,scale:3.5,fillColor:'#005ab2',fillOpacity:.7,strokeColor:'#fff',strokeWeight:.8}}));
+  mkPts = PTS.map(p=>{
+    const mk=new google.maps.Marker({position:{lat:p.lat,lng:p.lng},
+      icon:{path:google.maps.SymbolPath.CIRCLE,scale:3.5,fillColor:'#005ab2',fillOpacity:.7,strokeColor:'#fff',strokeWeight:.8}});
+    mk.addListener('click',()=>{ info.setContent(ptContent(p)); info.open({map,anchor:mk}); });
+    return mk;
+  });
   renderTable();
   apply();
 };
+
+function ptContent(p){
+  const titulo = VERPII ? esc(p.nombre||'Beneficiario') : 'Beneficiario';
+  const filas = [
+    ['Delegación', p.d], ['Colonia', p.col], ['Empresa', p.emp],
+    ['Sección', (p.s==null?null:p.s)]
+  ].filter(f=>f[1]!=null && f[1]!=='')
+   .map(f=>'<div style="display:flex;gap:8px;margin-top:3px"><span style="color:#667085;min-width:72px">'+f[0]+'</span><span style="color:#1f2937;font-weight:600">'+esc(f[1])+'</span></div>')
+   .join('');
+  return '<div style="font:13px/1.4 Montserrat,system-ui,sans-serif;min-width:170px;padding:2px 4px">'
+       + '<div style="font-size:14px;font-weight:800;color:#005ab2;margin-bottom:2px">'+titulo+'</div>'
+       + (filas||'<div style="color:#667085">Sin datos adicionales.</div>')
+       + '</div>';
+}
 
 function styleSec(feature){
   const s=feature.getProperty('s'); const on=(s===filterSec);
